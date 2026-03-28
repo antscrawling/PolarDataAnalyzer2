@@ -6,10 +6,52 @@ import random
 import time
 from tqdm import tqdm
 import os
+from concurrent.futures import ProcessPoolExecutor
+import multiprocessing
+
+
+def _generate_salary_chunk(n):
+    from faker import Faker
+    import random
+    fake = Faker()
+    return [
+        {
+            'id':      fake.uuid4(),
+            'name':    fake.name(),
+            'age':     random.randint(18, 80),
+            'email':   fake.email(),
+            'salary':  round(random.uniform(30000, 150000), 2),
+            'gender':  fake.random_element(elements=("Male", "Female")),
+            'country': fake.country(),
+        }
+        for _ in tqdm(range(n), desc="Generating salary data")
+    ]
+
+
+def _generate_sales_chunk(n):
+    from faker import Faker
+    import random
+    fake = Faker()
+    return [
+        {
+            'sale_id':        fake.uuid4(),
+            'product':        fake.word(),
+            'quantity':       random.randint(1, 20),
+            'price':          round(random.uniform(10, 500), 2),
+            'sale_date':      str(fake.date_this_decade()),
+            'customer_id':    fake.uuid4(),
+            'payment_method': fake.random_element(elements=("Credit Card", "PayPal", "Bank Transfer", "Cash")),
+            'city':           fake.city(),
+            'country':        fake.country(),
+            'region':         fake.state(),
+            'sales_amount':   round(random.uniform(10, 10000), 2),
+        }
+        for _ in tqdm(range(n), desc="Generating sales data")
+    ]
 
 AGE_GROUP_ORDER = ["18-29", "30-39", "40-49", "50-59", "60+"]
 
-def main():
+def mainmenu():
     while True:
         print("""Main Menu:
 1. Generate Salary Data
@@ -21,8 +63,9 @@ def main():
 7. Create DuckDB Database
 8. Delete CSV Files
 9. Delete DuckDB Databases
-10. Exit""")
-        data_type = input("Please select an option (1-10): ")
+10. Visualize DuckDB (CSV vs DuckDB DB)
+14. Exit""")
+        data_type = input("Please select an option (1-14): ")
         if data_type == "1":
             print("Generating salary data...")
             generate_data()
@@ -42,13 +85,13 @@ def main():
             polars_viz_time1, polars_viz_time2= visualiize_data_Polars("1")
             pandas_viz_time1, pandas_viz_time2= visualiize_data_Pandas("1")
             duckdb_viz_time1, duckdb_viz_time2= visualize_data_DuckDb("1")
-            compare_performance(polars_viz_time2 - polars_viz_time1, pandas_viz_time2 - pandas_viz_time1, duckdb_viz_time2 - duckdb_viz_time1)
+            compare_visualization_performance(polars_viz_time1 + polars_viz_time2, pandas_viz_time1 + pandas_viz_time2, duckdb_viz_time1 + duckdb_viz_time2)
         elif data_type == "6":
             print("Visualizing sales data...")
             polars_viz_time1, polars_viz_time2= visualiize_data_Polars("2")
             pandas_viz_time1, pandas_viz_time2= visualiize_data_Pandas("2")
             duckdb_viz_time1, duckdb_viz_time2= visualize_data_DuckDb("2")
-            compare_visualization_performance(polars_viz_time2 - polars_viz_time1, pandas_viz_time2 - pandas_viz_time1, duckdb_viz_time2 - duckdb_viz_time1)
+            compare_visualization_performance(polars_viz_time1 + polars_viz_time2, pandas_viz_time1 + pandas_viz_time2, duckdb_viz_time1 + duckdb_viz_time2)
         elif data_type == "7":     
             if os.path.exists("salary_sample_data_large.csv") and os.path.exists("sales_data_large.csv"): 
                 print("Creating DuckDB databases...")      
@@ -63,32 +106,62 @@ def main():
             print("Deleting DuckDB databases...")
             delete_duckdb_databases()
         elif data_type == "10":
+            print("Visualize DuckDB: CSV vs DuckDB DB...")
+            run_duckdb_source_comparison()
+        elif data_type == "14":
             print("Exiting the program. Goodbye!")
-            #print some cute icons
             print("😊   👋")
             break                     
+
+def run_duckdb_source_comparison():
+    dataset_type = input("Select dataset for DuckDB visualization comparison (1=Salary, 2=Sales): ").strip()
+    if dataset_type not in {"1", "2"}:
+        print("Invalid selection. Please choose 1 or 2.")
+        return
+
+    print("a. Visualize using read_csv_auto(...)")
+    csv_viz_time1, csv_viz_time2 = visualize_data_DuckDb(dataset_type)
+    csv_total = csv_viz_time1 + csv_viz_time2
+
+    print("\nb. Visualize using DuckDB database file")
+    db_times = visualize_duckdb(dataset_type)
+    if not db_times:
+        return
+
+    db_viz_time1, db_viz_time2 = db_times
+    db_total = db_viz_time1 + db_viz_time2
+
+    print("\n" + "=" * 50)
+    print("DuckDB Source Visualization Comparison:")
+    print("=" * 50)
+    print(f"DuckDB via CSV: {csv_total:.2f} seconds")
+    print(f"DuckDB via DB : {db_total:.2f} seconds")
+
+    if csv_total < db_total:
+        print(f"\nCSV source is faster by {db_total - csv_total:.2f} seconds")
+    elif db_total < csv_total:
+        print(f"\nDuckDB DB source is faster by {csv_total - db_total:.2f} seconds")
+    else:
+        print("\nBoth sources have the same visualization time.")
+    print("=" * 50)
 
 def generate_data():
     print("Hello from polardataanalyzer!")
     if os.path.exists("salary_sample_data_large.csv"):
         print("salary_sample_data_large.csv already exists. Skipping data generation.")
     else:
-        fake = Faker()
-        Faker.seed(42)
-        random.seed(42)
+        print("Generating salary data...")
+        workers = multiprocessing.cpu_count()
+        chunk = 1_000_000 // workers
+        sizes = [chunk] * workers
+        sizes[-1] += 1_000_000 - sum(sizes)  # handle remainder
 
-        print("Generating data...")
-        data ={'id': [fake.uuid4() for _ in tqdm(range(1000000), desc="Generating IDs")],
-               'name': [fake.name() for _ in tqdm(range(1000000), desc="Generating names")],
-               'age': [random.randint(18, 80) for _ in tqdm(range(1000000), desc="Generating ages")],
-               'email': [fake.email() for _ in tqdm(range(1000000), desc="Generating emails")],
-               'salary': [round(random.uniform(30000, 150000), 2) for _ in tqdm(range(1000000), desc="Generating salaries")],
-               'gender': [fake.random_element(elements=("Male", "Female")) for _ in tqdm(range(1000000), desc="Generating genders")],
-               'country': [fake.country() for _ in tqdm(range(1000000), desc="Generating countries")]}
-               
+        print(f"Using {workers} processes...")
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            chunks = list(tqdm(executor.map(_generate_salary_chunk, sizes), total=workers, desc="Generating data"))
 
-
-        df_temp = pl.DataFrame(data)
+        rows = [row for chunk in chunks for row in chunk]
+        df_temp = pl.from_dicts(rows)
         df_temp.write_csv("salary_sample_data_large.csv")
         print('Generated salary_sample_data_large.csv with 1 million rows.')
 
@@ -97,27 +170,19 @@ def generate_sales_data():
         print("sales_data_large.csv already exists. Skipping data generation.")
         return
 
-    fake = Faker()
-    Faker.seed(42)
-    random.seed(42)
-
     print("Generating sales data...")
-    data = {
-        'sale_id': [fake.uuid4() for _ in tqdm(range(1000000), desc="Generating sale IDs")],
-        'product': [fake.word() for _ in tqdm(range(1000000), desc="Generating products")],
-        'quantity': [random.randint(1, 20) for _ in tqdm(range(1000000), desc="Generating quantities")],
-        'price': [round(random.uniform(10, 500), 2) for _ in tqdm(range(1000000), desc="Generating prices")],
-        'sale_date': [fake.date_this_decade() for _ in tqdm(range(1000000), desc="Generating sale dates")],
-        'customer_id': [fake.uuid4() for _ in tqdm(range(1000000), desc="Generating customer IDs")],
-        'payment_method': [fake.random_element(elements=("Credit Card", "PayPal", "Bank Transfer", "Cash")) for _ in tqdm(range(1000000), desc="Generating payment methods")],
-        'city': [fake.city() for _ in tqdm(range(1000000), desc="Generating cities")],
-        'country': [fake.country() for _ in tqdm(range(1000000), desc="Generating countries")],
-        'region': [fake.state() for _ in tqdm(range(1000000), desc="Generating regions")],
-        'sales_amount': [round(random.uniform(10, 10000), 2) for _ in tqdm(range(1000000), desc="Generating sales amounts")]
-    }
+    workers = multiprocessing.cpu_count()
+    chunk = 1_000_000 // workers
+    sizes = [chunk] * workers
+    sizes[-1] += 1_000_000 - sum(sizes)  # handle remainder
 
-    df_sales = pd.DataFrame(data)
-    df_sales.to_csv("sales_data_large.csv", index=False)
+    print(f"Using {workers} processes...")
+    with ProcessPoolExecutor(max_workers=workers) as executor:
+        chunks = list(tqdm(executor.map(_generate_sales_chunk, sizes), total=workers, desc="Generating data"))
+
+    rows = [row for chunk in chunks for row in chunk]
+    df_sales = pl.from_dicts(rows)
+    df_sales.write_csv("sales_data_large.csv")
     print('Generated sales_data_large.csv with 1 million rows.')
 
 def create_sql_db(file:str):
@@ -165,15 +230,123 @@ def read_the_csv(mytype:str):
     
     return polars_time, pandas_time, duckdb_time
 
-def compare_performance(polars_time, pandas_time, duckdb_time):
-    if polars_time < pandas_time and polars_time < duckdb_time:
-        print(f"Polars is the fastest by {min(pandas_time, duckdb_time) - polars_time:.2f} seconds")
-    elif pandas_time < polars_time and pandas_time < duckdb_time:
-        print(f"Pandas is the fastest by {min(polars_time, duckdb_time) - pandas_time:.2f} seconds")
-    elif duckdb_time < polars_time and duckdb_time < pandas_time:
-        print(f"DuckDB is the fastest by {min(polars_time, pandas_time) - duckdb_time:.2f} seconds")
+def read_duckdb(data_type: str):
+    if data_type == "1":
+        db_file = "salary_sample_data_large.duckdb"
+        table = "salary_data"
     else:
-        print("Both Polars and Pandas have the same read time.")
+        db_file = "sales_data_large.duckdb"
+        table = "sales_data"
+
+    if not os.path.exists(db_file):
+        print(f"{db_file} not found. Please create the DuckDB database first (option 7).")
+        return
+
+    start_time = time.time()
+    con = duckdb.connect(db_file, read_only=True)
+    df = con.execute(f"SELECT * FROM {table}").fetchdf()
+    con.close()
+    elapsed = time.time() - start_time
+    print(df.head(10).to_string(index=False))
+    print(f"\nTotal rows: {len(df):,}  |  DuckDB read time: {elapsed:.2f} seconds")
+
+
+def visualize_duckdb(data_type: str):
+    if data_type == "1":
+        db_file = "salary_sample_data_large.duckdb"
+    else:
+        db_file = "sales_data_large.duckdb"
+
+    if not os.path.exists(db_file):
+        print(f"{db_file} not found. Please create the DuckDB database first (option 7).")
+        return None
+
+    con = duckdb.connect(db_file, read_only=True)
+
+    if data_type == "1":
+        start_time = time.time()
+        salary_by_age_group = con.execute("""
+            SELECT
+                CASE
+                    WHEN age < 30 THEN '18-29'
+                    WHEN age < 40 THEN '30-39'
+                    WHEN age < 50 THEN '40-49'
+                    WHEN age < 60 THEN '50-59'
+                    ELSE '60+'
+                END AS age_group,
+                AVG(salary) AS average_salary
+            FROM salary_data
+            GROUP BY age_group
+            ORDER BY CASE age_group
+                WHEN '18-29' THEN 1
+                WHEN '30-39' THEN 2
+                WHEN '40-49' THEN 3
+                WHEN '50-59' THEN 4
+                ELSE 5
+            END
+        """).fetchdf()
+        salary_by_age_group["average_salary"] = salary_by_age_group["average_salary"].apply(lambda x: f"{x:,.2f}")
+        print("Salary by Age Group (DuckDB):")
+        print(salary_by_age_group.to_string(index=False))
+        viz_time1 = time.time() - start_time
+        print(f"Salary by age group time: {viz_time1:.2f} seconds")
+
+        start_time = time.time()
+        country_dist = con.execute("""
+            SELECT country, COUNT(*) AS count
+            FROM salary_data
+            GROUP BY country
+            ORDER BY count DESC
+        """).fetchdf()
+        print("\nCountry Distribution (DuckDB):")
+        print(country_dist.to_string(index=False))
+        viz_time2 = time.time() - start_time
+        print(f"Country distribution time: {viz_time2:.2f} seconds")
+
+    else:
+        start_time = time.time()
+        sales_by_payment = con.execute("""
+            SELECT payment_method, SUM(sales_amount) AS total_sales
+            FROM sales_data
+            GROUP BY payment_method
+            ORDER BY total_sales DESC
+        """).fetchdf()
+        sales_by_payment["total_sales"] = sales_by_payment["total_sales"].apply(lambda x: f"{x:,.2f}")
+        print("Total Sales by Payment Method (DuckDB):")
+        print(sales_by_payment.to_string(index=False))
+        viz_time1 = time.time() - start_time
+        print(f"Sales by payment method time: {viz_time1:.2f} seconds")
+
+        start_time = time.time()
+        sales_by_region = con.execute("""
+            SELECT region, SUM(sales_amount) AS total_sales
+            FROM sales_data
+            GROUP BY region
+            ORDER BY total_sales DESC
+        """).fetchdf()
+        sales_by_region["total_sales"] = sales_by_region["total_sales"].apply(lambda x: f"{x:,.2f}")
+        print("\nTotal Sales by Region (DuckDB):")
+        print(sales_by_region.to_string(index=False))
+        viz_time2 = time.time() - start_time
+        print(f"Sales by region time: {viz_time2:.2f} seconds")
+
+    con.close()
+    return viz_time1, viz_time2
+
+
+def compare_performance(polars_time, pandas_time, duckdb_time):
+    print("\n" + "="*50)
+    print("CSV Read Performance Comparison:")
+    print("="*50)
+
+    times = {"Polars": polars_time, "Pandas": pandas_time, "DuckDB": duckdb_time}
+    fastest = min(times, key=times.get)
+
+    for framework, time_taken in sorted(times.items(), key=lambda x: x[1]):
+        print(f"{framework}: {time_taken:.2f} seconds")
+
+    print(f"\n🚀 {fastest} is the fastest!")
+    print("="*50)
     
 def visualiize_data_Polars(data_type:str):
     if data_type == "1":
@@ -456,4 +629,4 @@ def delete_duckdb_databases():
             
         
 if __name__ == "__main__":
-    main()
+    mainmenu()
