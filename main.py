@@ -480,36 +480,43 @@ def _build_visualization_params(data_type):
         default_csv = "sales_data_large.csv"
         default_db = "sales_data_large.duckdb"
 
-    csv_file = input(f"CSV file for visualization [{default_csv}]: ").strip()
-    db_file = input(f"DuckDB file for visualization [{default_db}]: ").strip()
-    top_n = _input_int("Top N rows for distribution outputs", 10, 1)
+   
+   
 
     return {
-        "csv_file": csv_file if csv_file else default_csv,
-        "db_file": db_file if db_file else default_db,
-        "top_n": top_n,
+        "csv_file": default_csv,
+        "db_file": default_db
     }
 
 def mainmenu():
     while True:
         print("""Main Menu:
-1. Generate Salary Data
-2. Generate Sales Data
+1. Generate Data (Salary or Sales)
+2. <Reserved for future use>
 3. Read Salary CSV and Compare Performance
 4. Read Sales CSV and Compare Performance
-5. Visualize Salary
-6. Visualize Sales
+5. Visualize Data (Salary or Sales)
+6. <Reserved for future use>
 7. Create DuckDB Database
 8. Delete CSV Files
 9. Delete DuckDB Databases
 10. Visualize DuckDB (CSV vs DuckDB DB)
 11. Custom Data Generation (Component-based)
 12. Visualize Custom CSV (Field-based)
+13. <Reserved for future use>   
 14. Exit""")
         data_type = input("Please select an option (1-14): ")
         if data_type == "1":
-            print("Generating salary data...")
-            generate_data()
+            viz_type = input("Select dataset type (1=Salary, 2=Sales): ").strip()
+            if viz_type not in {"1", "2"}:
+                print("Invalid selection. Please choose 1 or 2.")
+                continue
+            elif viz_type == "1":
+                print("Generating salary data...")
+                generate_data()
+            elif viz_type == "2":
+                print("Generating sales data...")
+                generate_sales_data()
         elif data_type == "2":
             print("Generating sales data...")
             generate_sales_data()
@@ -522,31 +529,23 @@ def mainmenu():
             polars_time, pandas_time, duckdb_time = read_the_csv("2")
             compare_performance(polars_time, pandas_time, duckdb_time)
         elif data_type == "5":
-            print("Visualizing salary data...")
-            params = _build_visualization_params("1")
-            polars_times = visualiize_data_Polars("1", params)
-            pandas_times = visualiize_data_Pandas("1", params)
-            duckdb_times = visualize_data_DuckDb("1", params)
+            viz_type = input("Select dataset type (1=Salary, 2=Sales): ").strip()
+            if viz_type not in {"1", "2"}:
+                print("Invalid selection. Please choose 1 or 2.")
+                continue
+            label = "salary" if viz_type == "1" else "sales"
+            print(f"Visualizing {label} data...")
+            params = _build_visualization_params(viz_type)
+            polars_times = visualiize_data_Polars(viz_type, params)
+            pandas_times = visualiize_data_Pandas(viz_type, params)
+            duckdb_times = visualize_data_DuckDb(viz_type, params)
             if not polars_times or not pandas_times or not duckdb_times:
                 print("Visualization comparison canceled due to missing data/columns.")
                 continue
             polars_viz_time1, polars_viz_time2 = polars_times
             pandas_viz_time1, pandas_viz_time2 = pandas_times
             duckdb_viz_time1, duckdb_viz_time2 = duckdb_times
-            compare_visualization_performance(polars_viz_time1 + polars_viz_time2, pandas_viz_time1 + pandas_viz_time2, duckdb_viz_time1 + duckdb_viz_time2)
-        elif data_type == "6":
-            print("Visualizing sales data...")
-            params = _build_visualization_params("2")
-            polars_times = visualiize_data_Polars("2", params)
-            pandas_times = visualiize_data_Pandas("2", params)
-            duckdb_times = visualize_data_DuckDb("2", params)
-            if not polars_times or not pandas_times or not duckdb_times:
-                print("Visualization comparison canceled due to missing data/columns.")
-                continue
-            polars_viz_time1, polars_viz_time2 = polars_times
-            pandas_viz_time1, pandas_viz_time2 = pandas_times
-            duckdb_viz_time1, duckdb_viz_time2 = duckdb_times
-            compare_visualization_performance(polars_viz_time1 + polars_viz_time2, pandas_viz_time1 + pandas_viz_time2, duckdb_viz_time1 + duckdb_viz_time2)
+            compare_visualization_performance(polars_viz_time1 + polars_viz_time2, pandas_viz_time1 + pandas_viz_time2, duckdb_viz_time1 + duckdb_viz_time2)                                
         elif data_type == "7":     
             if os.path.exists("salary_sample_data_large.csv") and os.path.exists("sales_data_large.csv"): 
                 print("Creating DuckDB databases...")      
@@ -874,7 +873,6 @@ def compare_performance(polars_time, pandas_time, duckdb_time):
 def visualiize_data_Polars(data_type:str, params=None):
     params = params or {}
     csv_file = params.get("csv_file", "salary_sample_data_large.csv" if data_type == "1" else "sales_data_large.csv")
-    top_n = params.get("top_n", 10)
 
     if not os.path.exists(csv_file):
         print(f"{csv_file} not found.")
@@ -921,8 +919,8 @@ def visualiize_data_Polars(data_type:str, params=None):
         
         start_time = time.time()
         df_polars = pl.read_csv(csv_file)
-        country_distribution = df_polars.group_by("country").agg(pl.len().alias("count")).sort("count", descending=True).head(top_n)
-        print("\nCountry Distribution (Top 10):")
+        country_distribution = df_polars.group_by("country").agg(pl.len().alias("count")).sort("count", descending=True)
+        print("\nCountry Distribution:")
         print(country_distribution)
         viz_time2 = time.time() - start_time
         print(f"Country distribution visualization time: Polars {viz_time2:.2f} seconds")
@@ -949,13 +947,13 @@ def visualiize_data_Polars(data_type:str, params=None):
         
         start_time = time.time()
         df_polars = pl.read_csv(csv_file)
-        sales_by_region = df_polars.group_by("region").agg(pl.col("sales_amount").sum().alias("total_sales")).sort("total_sales", descending=True).head(top_n)
+        sales_by_region = df_polars.group_by("region").agg(pl.col("sales_amount").sum().alias("total_sales")).sort("total_sales", descending=True)
         
         sales_by_region = sales_by_region.with_columns(
             pl.col("total_sales").map_elements(lambda x: f"{x:,.2f}", return_dtype=pl.Utf8).alias("total_sales_formatted")
         ).drop("total_sales").rename({"total_sales_formatted": "total_sales"})
         
-        print("\nTotal Sales by Region (Top 10):")
+        print("\nTotal Sales by Region:")
         print(sales_by_region)
         viz_time2 = time.time() - start_time
         print(f"Sales by region visualization time: Polars {viz_time2:.2f} seconds")
@@ -964,7 +962,6 @@ def visualiize_data_Polars(data_type:str, params=None):
 def visualiize_data_Pandas(data_type:str, params=None):
     params = params or {}
     csv_file = params.get("csv_file", "salary_sample_data_large.csv" if data_type == "1" else "sales_data_large.csv")
-    top_n = params.get("top_n", 10)
 
     if not os.path.exists(csv_file):
         print(f"{csv_file} not found.")
@@ -998,9 +995,9 @@ def visualiize_data_Pandas(data_type:str, params=None):
         print(f"Data visualization time: Pandas {viz_time1:.2f} seconds")
         
         df_pandas = pd.read_csv(csv_file)
-        country_distribution = df_pandas["country"].value_counts().head(top_n).reset_index()
+        country_distribution = df_pandas["country"].value_counts().reset_index()
         country_distribution.columns = ["country", "count"]
-        print("\nCountry Distribution (Top 10):")
+        print("\nCountry Distribution:")
         print(country_distribution)
         viz_time2 = time.time() - start_time
         return viz_time1, viz_time2
@@ -1021,9 +1018,9 @@ def visualiize_data_Pandas(data_type:str, params=None):
         print(f"Sales by payment method visualization time: Pandas {viz_time1:.2f} seconds")
         
         df_pandas = pd.read_csv(csv_file)
-        sales_by_region = df_pandas.groupby("region")["sales_amount"].sum().reset_index().sort_values("sales_amount", ascending=False).head(top_n)
+        sales_by_region = df_pandas.groupby("region")["sales_amount"].sum().reset_index().sort_values("sales_amount", ascending=False)
         sales_by_region["sales_amount"] = sales_by_region["sales_amount"].apply(lambda x: f"{x:,.2f}")
-        print("\nTotal Sales by Region (Top 10):")
+        print("\nTotal Sales by Region:")
         print(sales_by_region)
         viz_time2 = time.time() - start_time
         print(f"Sales by region visualization time: Pandas {viz_time2:.2f} seconds")
@@ -1033,7 +1030,6 @@ def visualize_data_DuckDb(data_type:str, params=None):
     # Use DuckDB to read the CSV and perform the same analysis
     params = params or {}
     csv_file = params.get("csv_file", "salary_sample_data_large.csv" if data_type == "1" else "sales_data_large.csv")
-    top_n = params.get("top_n", 10)
 
     if not os.path.exists(csv_file):
         print(f"{csv_file} not found.")
@@ -1085,10 +1081,9 @@ def visualize_data_DuckDb(data_type:str, params=None):
             FROM read_csv_auto('{csv_escaped}')
             GROUP BY country
             ORDER BY count DESC
-            LIMIT {int(top_n)}
         """).fetchdf()
         
-        print("\nCountry Distribution (Top 10):")
+        print("\nCountry Distribution:")
         print(country_distribution.to_string(index=False))
         viz_time2 = time.time() - start_time
         print(f"Country distribution visualization time: DuckDB {viz_time2:.2f} seconds")
@@ -1123,11 +1118,10 @@ def visualize_data_DuckDb(data_type:str, params=None):
             FROM read_csv_auto('{csv_escaped}')
             GROUP BY region
             ORDER BY total_sales DESC
-            LIMIT {int(top_n)}
         """).fetchdf()
         
         sales_by_region["total_sales"] = sales_by_region["total_sales"].apply(lambda x: f"{x:,.2f}")
-        print("\nTotal Sales by Region (Top 10):")
+        print("\nTotal Sales by Region:")
         print(sales_by_region.to_string(index=False))
         viz_time2 = time.time() - start_time
         print(f"Sales by region visualization time: DuckDB {viz_time2:.2f} seconds")
