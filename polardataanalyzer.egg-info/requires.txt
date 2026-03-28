@@ -1,0 +1,5 @@
+duckdb>=1.5.1
+faker>=40.11.1
+pandas>=3.0.1
+polars>=1.39.3
+tqdm>=4.67.3

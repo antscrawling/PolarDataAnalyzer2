@@ -1,0 +1,8 @@
+README.md
+main.py
+pyproject.toml
+polardataanalyzer.egg-info/PKG-INFO
+polardataanalyzer.egg-info/SOURCES.txt
+polardataanalyzer.egg-info/dependency_links.txt
+polardataanalyzer.egg-info/requires.txt
+polardataanalyzer.egg-info/top_level.txt
